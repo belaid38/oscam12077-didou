@@ -620,7 +620,7 @@ static int32_t checkcwcycle_int(ECM_REQUEST *er, char *er_ecmf , char *user, uin
 				new->stage = (cfg.cwcycle_usecwcfromce && cycletime_fr > 0 && next_cw_cycle_fr < 2) ? 3 : 0;
 				new->cycletime = (cfg.cwcycle_usecwcfromce && cycletime_fr > 0 && next_cw_cycle_fr < 2) ? cycletime_fr : 99;
 				new->nextcyclecw = (cfg.cwcycle_usecwcfromce && cycletime_fr > 0 && next_cw_cycle_fr < 2) ? next_cw_cycle_fr : 2; //2=we dont know which next cw Cycle;  0= next cw Cycle CW0; 1= next cw Cycle CW1;
-				ret = (cycletime_fr > 0 && next_cw_cycle_fr < 2) ? 8 : 6;
+				ret = (cfg.cwcycle_usecwcfromce && cycletime_fr > 0 && next_cw_cycle_fr < 2) ? 8 : 6;
 //
 				new->prev = new->next = NULL;
 				new->old = 0;
@@ -727,7 +727,11 @@ static void count_ign(struct s_client *client)
 	}
 }
 
-uint8_t checkcwcycle(struct s_client *client, ECM_REQUEST *er, struct s_reader *reader, uint8_t *cw, int8_t rc, uint8_t cycletime_fr, uint8_t next_cw_cycle_fr)
+uint8_t checkcwcycle(struct s_client *client, ECM_REQUEST *er, struct s_reader *reader, uint8_t *cw, int8_t rc, uint8_t cycletime_fr, uint8_t next_cw_cycle_fr
+#ifdef CS_CACHEEX_AIO
+		, uint8_t localgenerated
+#endif
+)
 {
 
 	if(!cfg.cwcycle_check_enable)
@@ -778,7 +782,7 @@ uint8_t checkcwcycle(struct s_client *client, ECM_REQUEST *er, struct s_reader *
 		if(cfg.onbadcycle > 0)    // ignore ECM Request
 		{
 #ifdef CS_CACHEEX_AIO
-			if(!er->localgenerated)
+			if(!localgenerated)
 			{
 #endif
 				cs_log("cyclecheck [Bad CW Cycle] for: %s %s from: %s -> drop cw (ECM Answer)", user, er_ecmf, c_reader); //D_CWC| D_TRACE
@@ -801,7 +805,7 @@ uint8_t checkcwcycle(struct s_client *client, ECM_REQUEST *er, struct s_reader *
 
 	case 2: // ER to OLD
 #ifdef CS_CACHEEX_AIO
-		if(!er->localgenerated)
+		if(!localgenerated)
 		{
 #endif
 			count_nok(client);
@@ -847,7 +851,7 @@ uint8_t checkcwcycle(struct s_client *client, ECM_REQUEST *er, struct s_reader *
 		if(cfg.onbadcycle > 0)    // ignore ECM Request
 		{
 #ifdef CS_CACHEEX_AIO
-			if(!er->localgenerated)
+			if(!localgenerated)
 			{
 #endif
 				cs_log("cyclecheck [Bad CW Cycle already Counted] for: %s %s from: %s -> drop cw (ECM Answer)", user, er_ecmf, c_reader);

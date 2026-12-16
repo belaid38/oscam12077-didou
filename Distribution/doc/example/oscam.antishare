@@ -1,0 +1,44 @@
+# oscam.antishare - Anti-Share Protection
+# Configure from OSCam WebIF: Config -> Anti-Share, or edit this file manually.
+#
+# Core policy:
+# - One account may use one distinct service at a time by default.
+# - A second SID is confirmed only after repeated successful ECM activity
+#   proves that both service timelines overlap.
+# - Normal channel changes and duplicate ECM bursts do not count as sharing.
+# - Confirmed concurrent SIDs trigger an immediate temporary ban.
+# - The ban has a fixed length; it does not grow with repeat violations.
+# - Nothing is remembered: after a ban ends, or after a restart, the account
+#   starts fresh.
+#
+# IP ownership:
+# - The first authenticated source IP owns the account for iplock minutes.
+# - Another IP is rejected during the lock; it does not disconnect the owner.
+# - After the lock expires, the next different IP can take ownership and
+#   sessions from the previous IP are disconnected.
+# - Changing IP does not end an account ban.
+#
+# ECM timing is learned automatically. There is no Default ECM Interval or
+# Reader timing setting. The internal warm-up value is not user-configurable.
+# The WebIF edits a username-only concurrent-SID exemption list. It does not
+# add or modify OSCam groups. Normal group assignments in oscam.user are unchanged.
+
+[antishare]
+enabled       = 1
+maxsids       = 1
+penalty       = ban        # ban | log (log only: report, never block)
+bantime       = 10
+iplock        = 5
+
+
+
+# Exempt users (the WebIF edits these; wildcards * and ? allowed):
+#[account]
+#user       = vip_*
+#exempt     = 1
+#
+# By hand only (kept when the WebIF saves): own SID limit, or a rule switched off.
+#[account]
+#user       = family1
+#maxsids    = 2
+#enabled    = 0        # optional: keep the rule but ignore it

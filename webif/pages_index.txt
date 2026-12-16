@@ -11,6 +11,7 @@ JSONCACHEEXBIT                api.json/cacheexbit.json                          
 JSONCACHEEXAIOBIT             api.json/cacheexaiobit.json                                 CS_CACHEEX_AIO
 JSONENTITLEMENTS              api.json/entitlements.json
 JSONENTITLEMENTBIT            api.json/entitlementbit.json
+JSONERROR                     api.json/error.json
 JSONFOOTER                    api.json/footer.json
 JSONHEADER                    api.json/header.json
 JSONREADER                    api.json/reader.json
@@ -50,6 +51,7 @@ CACHEEXAIOTABLEROW            cacheexaio/cacheex_tablerow.html                  
 CACHEEXAIOTABLEROWSTATS       cacheexaio/cacheex_tablerow_stats.html                      CS_CACHEEX_AIO
 
 CONFIGANTICASC                config/anticasc.html                                        CS_ANTICASC
+CONFIGANTISHARE               config/antishare.html                                       CS_ANTICASC
 CONFIGCACHE                   config/cache.html
 CONFIGCACHEAIO                config/cacheaio.html                                        CS_CACHEEX_AIO
 CONFIGCACHEEXCSP              config/cache_cacheexcsp.html                                CS_CACHEEX
@@ -58,8 +60,9 @@ CONFIGCWCYCLE                 config/cache_cwcycle.html                         
 CONFIGCAMD33                  config/camd33.html                                          MODULE_CAMD33
 CONFIGCAMD35                  config/camd35.html                                          MODULE_CAMD35
 CONFIGCAMD35TCP               config/camd35tcp.html                                       MODULE_CAMD35_TCP
-CONFIGCCCAM                   config/cccam.html                                           MODULE_CCCSHARE
+CONFIGCCCAM                   config/cccam.html                                           MODULE_CCCAM
 CONFIGCCCAMCTRL               config/cccam_control.html                                   MODULE_CCCSHARE
+CONFIGCCCAMSHARE              config/cccam_share.html                                     MODULE_CCCSHARE
 CONFIGCONTENT                 config/config.html
 CONFIGDVBAPI                  config/dvbapi.html                                          HAVE_DVBAPI
 EXTENDEDCWAPI                 config/dvbapi_extended_cw_api.html                          WITH_EXTENDED_CW,WITH_EMU
@@ -78,10 +81,11 @@ CONFIGLOADBALANCER            config/loadbalancer.html                          
 CONFIGLOADBALANCERCTRL        config/loadbalancer_control.html                            WITH_LB
 CONFIGMENU                    config/menu.html
 CONFIGMENUANTICASC            config/menu_anticasc.html                                   CS_ANTICASC
+CONFIGMENUANTISHARE           config/menu_antishare.html                                  CS_ANTICASC
 CONFIGMENUCAMD33              config/menu_camd33.html                                     MODULE_CAMD33
 CONFIGMENUCAMD35              config/menu_camd35.html                                     MODULE_CAMD35
 CONFIGMENUCAMD35TCP           config/menu_camd35tcp.html                                  MODULE_CAMD35_TCP
-CONFIGMENUCCCAM               config/menu_cccam.html                                      MODULE_CCCSHARE
+CONFIGMENUCCCAM               config/menu_cccam.html                                      MODULE_CCCAM
 CMCAPTIONCWC                  config/menu_cmcaptioncwc.html                               CW_CYCLE_CHECK
 CONFIGMENUDVBAPI              config/menu_dvbapi.html                                     HAVE_DVBAPI
 CONFIGMENUGBOX                config/menu_gbox.html                                       MODULE_GBOX
@@ -186,6 +190,7 @@ REFRESH                       include/refresh.html
 
 CLEARLOG                      logmenu/log_clearlog.html
 CLEARUSERLOG                  logmenu/log_clearuserlog.html
+DOWNLOADLOG                   logmenu/log_downloadlog.html
 LOGMENUDISABLELOG             logmenu/log_disablelogmenu.html
 LOGMENUFILTERFORM             logmenu/log_filterform.html
 LOGMENUONOFF                  logmenu/log_logmenuonoff.html

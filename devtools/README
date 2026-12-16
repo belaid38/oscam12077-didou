@@ -14,3 +14,4 @@ Currently available tools are:
 
   extract_config.sh                     This script extracts OSCam build
                                         config from oscam binary.
+

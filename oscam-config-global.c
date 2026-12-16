@@ -10,9 +10,7 @@
 #include "oscam-config.h"
 #include "oscam-net.h"
 #include "oscam-string.h"
-#ifdef CS_CACHEEX_AIO
 #include "module-cacheex.h"
-#endif
 #define cs_conf "oscam.conf"
 
 #define DEFAULT_HTTP_PORT 8888
@@ -276,26 +274,172 @@ void cacheex_hitvaluetab_fn(const char *token, char *value, void *setting, FILE 
 	CECSPVALUETAB *cacheex_value_table = setting;
 	if(value)
 	{
+		cacheex_filter_wrlock();
 		if(cs_strlen(value) == 0)
 			{ clear_cacheextab(cacheex_value_table); }
 		else
 			{ chk_cacheex_hitvaluetab(value, cacheex_value_table); }
+		cacheex_filter_unlock();
 		return;
 	}
-	if(cacheex_value_table->cevnum || cfg.http_full_cfg)
+	cacheex_filter_rdlock();
+	bool should_write = (cacheex_value_table->cevnum || cfg.http_full_cfg);
+	if(should_write)
+		{ value = mk_t_cacheex_hitvaluetab(cacheex_value_table); }
+	cacheex_filter_unlock();
+	if(should_write)
 	{
-		value = mk_t_cacheex_hitvaluetab(cacheex_value_table);
+		fprintf_conf(f, token, "%s\n", value);
+		free_mk_t(value);
+	}
+}
+
+#ifdef CS_CACHEEX_AIO
+void cacheex_ftab_fn(const char *token, char *value, void *setting, FILE *f)
+{
+	FTAB *ftab = setting;
+	if(value)
+	{
+		cacheex_filter_wrlock();
+		if(cs_strlen(value))
+			{ chk_ftab(value, ftab); }
+		else
+			{ ftab_clear(ftab); }
+		cacheex_filter_unlock();
+		return;
+	}
+	cacheex_filter_rdlock();
+	value = mk_t_ftab(ftab);
+	cacheex_filter_unlock();
+	if(cs_strlen(value) > 0 || cfg.http_full_cfg)
+		{ fprintf_conf(f, token, "%s\n", value); }
+	free_mk_t(value);
+}
+
+void cacheex_caidvaluetab_fn(const char *token, char *value, void *setting, FILE *f)
+{
+	CAIDVALUETAB *caid_value_table = setting;
+	if(value)
+	{
+		cacheex_filter_wrlock();
+		if(cs_strlen(value))
+			{ chk_caidvaluetab(value, caid_value_table); }
+		else
+			{ caidvaluetab_clear(caid_value_table); }
+		cacheex_filter_unlock();
+		return;
+	}
+	cacheex_filter_rdlock();
+	bool should_write = (caid_value_table->cvnum || cfg.http_full_cfg);
+	if(should_write)
+		{ value = mk_t_caidvaluetab(caid_value_table); }
+	cacheex_filter_unlock();
+	if(should_write)
+	{
 		fprintf_conf(f, token, "%s\n", value);
 		free_mk_t(value);
 	}
 }
 #endif
-
-#ifdef __CYGWIN__
-#include <windows.h>
-#else
-#include <sys/resource.h> // for setpriority
 #endif
+
+static void nice_fn(const char *token, char *value, void *setting, FILE *f)
+{
+	int32_t *nice_level = setting;
+	if(value)
+	{
+		const char *p = value;
+		while(*p && isspace((unsigned char)*p)) { p++; }
+		if(*p == '\0')
+		{
+			*nice_level = DEFAULT_NICE;
+			return;
+		}
+		char *endptr = NULL;
+		errno = 0;
+		long val = strtol(p, &endptr, 10);
+		while(endptr && *endptr && isspace((unsigned char)*endptr)) { endptr++; }
+		if(errno != 0 || endptr == p || *endptr != '\0' || ((val < -20 || val > 20) && val != DEFAULT_NICE))
+		{
+			fprintf(stderr, "WARNING: Invalid value '%s' for '%s' (valid: -20..20 or %d for system default), using %d\n",
+					value, token, DEFAULT_NICE, DEFAULT_NICE);
+			cs_log("WARNING: Invalid value '%s' for '%s' (valid: -20..20 or %d for system default), using %d",
+					value, token, DEFAULT_NICE, DEFAULT_NICE);
+			*nice_level = DEFAULT_NICE;
+			return;
+		}
+		*nice_level = (int32_t)val;
+		return;
+	}
+	if(*nice_level != DEFAULT_NICE || cfg.http_full_cfg)
+		{ fprintf_conf(f, token, "%d\n", *nice_level); }
+}
+
+static void netprio_fn(const char *token, char *value, void *setting, FILE *f)
+{
+	uint32_t *netprio = setting;
+	if(value)
+	{
+		const char *p = value;
+		while(*p && isspace((unsigned char)*p)) { p++; }
+		if(*p == '\0')
+		{
+			*netprio = 0;
+			return;
+		}
+		char *endptr = NULL;
+		errno = 0;
+		long val = strtol(p, &endptr, 10);
+		while(endptr && *endptr && isspace((unsigned char)*endptr)) { endptr++; }
+		if(errno != 0 || endptr == p || *endptr != '\0' || val < 0 || val > 20)
+		{
+			fprintf(stderr, "WARNING: Invalid value '%s' for '%s' (valid: 0..20), using 0\n",
+					value, token);
+			cs_log("WARNING: Invalid value '%s' for '%s' (valid: 0..20), using 0",
+					value, token);
+			*netprio = 0;
+			return;
+		}
+		*netprio = (uint32_t)val;
+		return;
+	}
+	if(*netprio != 0 || cfg.http_full_cfg)
+		{ fprintf_conf(f, token, "%u\n", *netprio); }
+}
+
+#define MAX_BIND_TIMEOUT 99999
+
+static void bindwait_fn(const char *token, char *value, void *setting, FILE *f)
+{
+	int32_t *bindwait = setting;
+	if(value)
+	{
+		const char *p = value;
+		while(*p && isspace((unsigned char)*p)) { p++; }
+		if(*p == '\0')
+		{
+			*bindwait = CS_BIND_TIMEOUT;
+			return;
+		}
+		char *endptr = NULL;
+		errno = 0;
+		long val = strtol(p, &endptr, 10);
+		while(endptr && *endptr && isspace((unsigned char)*endptr)) { endptr++; }
+		if(errno != 0 || endptr == p || *endptr != '\0' || val < 0 || val > MAX_BIND_TIMEOUT)
+		{
+			fprintf(stderr, "WARNING: Invalid value '%s' for '%s' (valid: 0..%d), using %d\n",
+					value, token, MAX_BIND_TIMEOUT, CS_BIND_TIMEOUT);
+			cs_log("WARNING: Invalid value '%s' for '%s' (valid: 0..%d), using %d",
+					value, token, MAX_BIND_TIMEOUT, CS_BIND_TIMEOUT);
+			*bindwait = CS_BIND_TIMEOUT;
+			return;
+		}
+		*bindwait = (int32_t)val;
+		return;
+	}
+	if(*bindwait != CS_BIND_TIMEOUT || cfg.http_full_cfg)
+		{ fprintf_conf(f, token, "%d\n", *bindwait); }
+}
 
 void global_fixups_fn(void *UNUSED(var))
 {
@@ -303,34 +447,9 @@ void global_fixups_fn(void *UNUSED(var))
 	if(!cfg.mailfile) { cfg.disablemail = 1; }
 	if(cfg.ctimeout < 10) { cfg.ctimeout = cfg.ctimeout * 1000; } // save always in ms
 
-	if(cfg.nice < -20 || cfg.nice > 20) { cfg.nice = 99; }
-	if(cfg.nice != 99)
-	{
-#ifndef __CYGWIN__
-		setpriority(PRIO_PROCESS, 0, cfg.nice);
-#else
-		HANDLE WinId;
-		uint32_t wprio;
-		switch((cfg.nice + 20) / 10)
-		{
-		case 0:
-			wprio = REALTIME_PRIORITY_CLASS;
-			break;
-		case 1:
-			wprio = HIGH_PRIORITY_CLASS;
-			break;
-		case 2:
-			wprio = NORMAL_PRIORITY_CLASS;
-			break;
-		default:
-			wprio = IDLE_PRIORITY_CLASS;
-			break;
-		}
-		WinId = GetCurrentProcess();
-		SetPriorityClass(WinId, wprio);
-#endif
-	}
-	if(cfg.netprio <= 0 || cfg.netprio > 20) { cfg.netprio = 0; }
+	if(cfg.nice < -20 || cfg.nice > 20) { cfg.nice = DEFAULT_NICE; }
+	if(cfg.bindwait < 0 || cfg.bindwait > MAX_BIND_TIMEOUT) { cfg.bindwait = CS_BIND_TIMEOUT; }
+	if(cfg.netprio > 20) { cfg.netprio = 0; }
 	if(cfg.max_log_size != 0 && cfg.max_log_size <= 10) { cfg.max_log_size = 10; }
 #ifdef WITH_LB
 	if(cfg.lb_save > 0 && cfg.lb_save < 100) { cfg.lb_save = 100; }
@@ -365,11 +484,11 @@ static const struct config_list global_opts[] =
 	DEF_OPT_UINT32("fallbacktimeout"               , OFS(ftimeout)                      , CS_CLIENT_TIMEOUT / 2),
 	DEF_OPT_FUNC("fallbacktimeout_percaid"         , OFS(ftimeouttab)                   , caidvaluetab_fn),
 	DEF_OPT_UINT32("clientmaxidle"                 , OFS(cmaxidle)                      , CS_CLIENT_MAXIDLE),
-	DEF_OPT_INT32("bindwait"                       , OFS(bindwait)                      , CS_BIND_TIMEOUT),
-	DEF_OPT_UINT32("netprio"                       , OFS(netprio)                       , 0),
+	DEF_OPT_FUNC("bindwait"                        , OFS(bindwait)                      , bindwait_fn),
+	DEF_OPT_FUNC("netprio"                         , OFS(netprio)                       , netprio_fn),
 	DEF_OPT_INT32("sleep"                          , OFS(tosleep)                       , 0),
 	DEF_OPT_INT32("unlockparental"                 , OFS(ulparent)                      , 0),
-	DEF_OPT_INT32("nice"                           , OFS(nice)                          , 99),
+	DEF_OPT_FUNC("nice"                            , OFS(nice)                          , nice_fn),
 	DEF_OPT_INT32("maxlogsize"                     , OFS(max_log_size)                  , 10),
 	DEF_OPT_INT8("waitforcards"                    , OFS(waitforcards)                  , 1),
 	DEF_OPT_INT32("waitforcards_extra_delay"       , OFS(waitforcards_extra_delay)      , 500),
@@ -424,7 +543,7 @@ static const struct config_list global_opts[] =
 	DEF_OPT_INT8("disablecrccws"                   , OFS(disablecrccws)                 , 0),
 	DEF_OPT_FUNC("disablecrccws_only_for"          , OFS(disablecrccws_only_for)        , chk_ftab_fn),
 #ifdef CS_CACHEEX_AIO
-	DEF_OPT_INT8("cacheex_srcname_webif"           , OFS(cacheex_srcname_webif)         , 0),
+	DEF_OPT_UINT8("cacheex_srcname_webif"          , OFS(cacheex_srcname_webif)         , 0),
 #endif
 	DEF_LAST_OPT
 };
@@ -670,16 +789,19 @@ void cache_fixups_fn(void *UNUSED(var))
 #endif
 #ifdef CS_CACHEEX_AIO
 	// lgo-ctab -> lgo-ftab port
+	cacheex_filter_wrlock();
 	caidtab2ftab_add(&cfg.cacheex_localgenerated_only_in_caidtab, &cfg.cacheex_lg_only_in_tab);
 	caidtab_clear(&cfg.cacheex_localgenerated_only_in_caidtab);
 	caidtab2ftab_add(&cfg.cacheex_localgenerated_only_caidtab, &cfg.cacheex_lg_only_tab);
 	caidtab_clear(&cfg.cacheex_localgenerated_only_caidtab);
+	cacheex_filter_unlock();
 #endif
 }
 
 static bool cache_should_save_fn(void *UNUSED(var))
 {
-	return cfg.delay > CS_DELAY || cfg.max_cache_time != DEFAULT_MAX_CACHE_TIME
+	cacheex_filter_rdlock();
+	bool should_save = cfg.delay > CS_DELAY || cfg.max_cache_time != DEFAULT_MAX_CACHE_TIME
 #ifdef CS_CACHEEX
 #ifdef CS_CACHEEX_AIO
 			|| cfg.cw_cache_size > 0 || cfg.cw_cache_memory > 0 || cfg.cw_cache_settings.cwchecknum || cfg.ecm_cache_size > 0
@@ -698,6 +820,8 @@ static bool cache_should_save_fn(void *UNUSED(var))
 			|| cfg.cwcycle_dropold != 1 || cfg.cwcycle_sensitive != 4 || cfg.cwcycle_allowbadfromffb > 0 || cfg.cwcycle_usecwcfromce > 0
 #endif
 			;
+	cacheex_filter_unlock();
+	return should_save;
 }
 
 static const struct config_list cache_opts[] =
@@ -725,11 +849,11 @@ static const struct config_list cache_opts[] =
 	DEF_OPT_UINT8("cacheex_lg_only_remote_settings"   , OFS(cacheex_lg_only_remote_settings)       , 1),
 	DEF_OPT_UINT8("cacheex_localgenerated_only"       , OFS(cacheex_localgenerated_only)           , 0),
 	DEF_OPT_FUNC("cacheex_localgenerated_only_caid"   , OFS(cacheex_localgenerated_only_caidtab)   , check_caidtab_fn),
-	DEF_OPT_FUNC_X("cacheex_lg_only_tab"              , OFS(cacheex_lg_only_tab)                   , ftab_fn, FTAB_ACCOUNT),
+	DEF_OPT_FUNC("cacheex_lg_only_tab"                , OFS(cacheex_lg_only_tab)                   , cacheex_ftab_fn),
 	DEF_OPT_UINT8("cacheex_lg_only_in_aio_only"       , OFS(cacheex_lg_only_in_aio_only)           , 0),
 	DEF_OPT_UINT8("cacheex_localgenerated_only_in"    , OFS(cacheex_localgenerated_only_in)        , 0),
 	DEF_OPT_FUNC("cacheex_localgenerated_only_in_caid", OFS(cacheex_localgenerated_only_in_caidtab), check_caidtab_fn),
-	DEF_OPT_FUNC_X("cacheex_lg_only_in_tab"           , OFS(cacheex_lg_only_in_tab)                , ftab_fn, FTAB_ACCOUNT),
+	DEF_OPT_FUNC("cacheex_lg_only_in_tab"             , OFS(cacheex_lg_only_in_tab)                , cacheex_ftab_fn),
 	DEF_OPT_FUNC("cacheex_ecm_filter"                 , OFS(cacheex_filter_caidtab)                , cacheex_hitvaluetab_fn),
 	DEF_OPT_FUNC("cacheex_ecm_filter_aio"             , OFS(cacheex_filter_caidtab_aio)            , cacheex_hitvaluetab_fn),
 #endif
@@ -742,7 +866,7 @@ static const struct config_list cache_opts[] =
 	DEF_OPT_UINT8("wait_until_ctimeout"               , OFS(wait_until_ctimeout)                   , 0),
 	DEF_OPT_UINT8("csp_block_fakecws"                 , OFS(csp.block_fakecws)                     , 0),
 #ifdef CS_CACHEEX_AIO
-	DEF_OPT_FUNC("cacheex_nopushafter"                , OFS(cacheex_nopushafter_tab)               , caidvaluetab_fn),
+	DEF_OPT_FUNC("cacheex_nopushafter"                , OFS(cacheex_nopushafter_tab)               , cacheex_caidvaluetab_fn),
 	DEF_OPT_UINT8("waittime_block_start"              , OFS(waittime_block_start)                  , 0),
 	DEF_OPT_INT32("waittime_block_time"               , OFS(waittime_block_time)                   , 0),
 #endif
@@ -885,14 +1009,19 @@ static void cccam_port_fn(const char *token, char *value, void *UNUSED(setting),
 		}
 		return;
 	}
-	value = mk_t_cccam_port();
-	fprintf_conf(f, token, "%s\n", value);
-	free_mk_t(value);
+	if(cfg.cc_port[0] || cfg.http_full_cfg)
+	{
+		value = mk_t_cccam_port();
+		fprintf_conf(f, token, "%s\n", value);
+		free_mk_t(value);
+	}
 }
 
 static bool cccam_should_save_fn(void *UNUSED(var))
 {
-	return cfg.cc_port[0];
+	return cfg.cc_port[0]
+		|| array_has_nonzero_byte(cfg.cc_fixed_nodeid, sizeof(cfg.cc_fixed_nodeid))
+		|| cfg.cc_recv_timeout != DEFAULT_CC_RECV_TIMEOUT;
 }
 
 static const struct config_list cccam_opts[] =
@@ -1440,6 +1569,7 @@ void config_free(void)
 #endif
 	caidvaluetab_clear(&cfg.cacheex_mode1_delay_tab);
 #ifdef CS_CACHEEX_AIO
+	cacheex_filter_wrlock();
 	caidvaluetab_clear(&cfg.cacheex_nopushafter_tab);
 	caidtab_clear(&cfg.cacheex_localgenerated_only_caidtab);
 	caidtab_clear(&cfg.cacheex_localgenerated_only_in_caidtab);
@@ -1447,6 +1577,7 @@ void config_free(void)
 	ftab_clear(&cfg.cacheex_lg_only_in_tab);
 	cecspvaluetab_clear(&cfg.cacheex_filter_caidtab);
 	cecspvaluetab_clear(&cfg.cacheex_filter_caidtab_aio);
+	cacheex_filter_unlock();
 #endif
 	cecspvaluetab_clear(&cfg.cacheex_wait_timetab);
 #endif
@@ -1461,7 +1592,7 @@ int32_t init_config(void)
 
 	if(config_enabled(WEBIF))
 	{
-		fp = open_config_file(cs_conf);
+		fp = open_config_file_optional_or_die(cs_conf);
 	}
 	else
 	{

@@ -9,6 +9,7 @@
 
 #include "extapi/coolapi.h"
 #include "module-anticasc.h"
+#include "module-antishare.h"
 #include "module-cacheex.h"
 #include "module-cccam.h"
 #include "module-dvbapi.h"
@@ -447,9 +448,7 @@ static void write_versionfile(bool use_stdout)
 	write_conf(MODULE_MONITOR, "Monitor");
 	write_conf(WITH_LB, "Loadbalancing support");
 	write_conf(CS_CACHEEX, "Cache exchange support");
-#ifdef CS_CACHEEX_AIO
 	write_conf(CS_CACHEEX_AIO, "Cache exchange AIO support");
-#endif
 	write_conf(CW_CYCLE_CHECK, "CW Cycle Check support");
 	write_conf(LCDSUPPORT, "LCD support");
 	write_conf(LEDSUPPORT, "LED support");
@@ -616,19 +615,6 @@ static void set_signal_handler(int32_t sig, int32_t flags, void (*sighandler))
 	}
 }
 
-static void cs_master_alarm(void)
-{
-	cs_log("PANIC: master deadlock!");
-	fprintf(stderr, "PANIC: master deadlock!");
-	fflush(stderr);
-}
-
-static void cs_sigpipe(void)
-{
-	if(cs_dblevel & D_ALL_DUMP)
-		{ cs_log("Got sigpipe signal -> captured"); }
-}
-
 static void cs_dummy(void)
 {
 	return;
@@ -766,8 +752,8 @@ static void cs_reload_config(void)
 	SAFE_MUTEX_UNLOCK(&mutex);
 }
 
-/* Sets signal handlers to ignore for early startup of OSCam because for example log
-   could cause SIGPIPE errors and the normal signal handlers can't be used at this point. */
+/* Ignore signals before daemonizing or starting the supervisor, when normal
+   handlers cannot be used yet. */
 static void init_signal_pre(void)
 {
 	set_signal_handler(SIGPIPE , 1, SIG_IGN);
@@ -786,8 +772,9 @@ static void init_signal(void)
 	set_signal_handler(SIGTERM, 3, cs_exit);
 
 	set_signal_handler(SIGWINCH, 1, SIG_IGN);
-	set_signal_handler(SIGPIPE, 0, cs_sigpipe);
-	set_signal_handler(SIGALRM, 0, cs_master_alarm);
+	/* Empty handlers avoid unsafe logging and reset to defaults in exec'd helpers. */
+	set_signal_handler(SIGPIPE, 0, cs_dummy);
+	set_signal_handler(SIGALRM, 0, cs_dummy);
 	set_signal_handler(SIGHUP, 1, cs_reload_config);
 	set_signal_handler(SIGUSR1, 1, cs_debug_level);
 	set_signal_handler(SIGUSR2, 1, cs_card_info);
@@ -814,7 +801,6 @@ void cs_exit(int32_t sig)
 		{ cs_dumpstack(sig); }
 
 	set_signal_handler(SIGHUP , 1, SIG_IGN);
-	set_signal_handler(SIGPIPE, 1, SIG_IGN);
 
 	struct s_client *cl = cur_client();
 	if(!cl)
@@ -828,7 +814,6 @@ void cs_exit(int32_t sig)
 		free_client(cl);
 
 		// Restore signals before exiting thread
-		set_signal_handler(SIGPIPE, 0, cs_sigpipe);
 		set_signal_handler(SIGHUP, 1, cs_reload_config);
 
 		pthread_exit(NULL);
@@ -990,6 +975,95 @@ bool boxtype_is(const char *boxtype)
 bool boxname_is(const char *boxname)
 {
 	return strcasecmp(boxname_get(), boxname) == 0;
+}
+
+#ifdef __CYGWIN__
+#include <windows.h>
+#else
+#include <sys/resource.h> // for setpriority
+#endif
+
+static int8_t nice_init_status = 0; // 0 = skipped, 1 = applied, -1 = failed
+#ifndef __CYGWIN__
+static int nice_init_err = 0;
+#else
+static unsigned long nice_init_err = 0;
+#endif
+
+static void init_nice(void)
+{
+	nice_init_status = 0;
+	nice_init_err = 0;
+	if(cfg.nice < -20 || cfg.nice > 20)
+	{
+		cfg.nice = DEFAULT_NICE;
+		return;
+	}
+#ifndef __CYGWIN__
+	errno = 0;
+	if(setpriority(PRIO_PROCESS, 0, cfg.nice) != 0)
+	{
+		nice_init_err = errno;
+		nice_init_status = -1;
+	}
+	else
+	{
+		nice_init_status = 1;
+	}
+#else
+	HANDLE WinId;
+	uint32_t wprio;
+	switch((cfg.nice + 20) / 10)
+	{
+	case 0:
+		wprio = REALTIME_PRIORITY_CLASS;
+		break;
+	case 1:
+		wprio = HIGH_PRIORITY_CLASS;
+		break;
+	case 2:
+		wprio = NORMAL_PRIORITY_CLASS;
+		break;
+	default:
+		wprio = IDLE_PRIORITY_CLASS;
+		break;
+	}
+	WinId = GetCurrentProcess();
+	if(!SetPriorityClass(WinId, wprio))
+	{
+		nice_init_err = (unsigned long)GetLastError();
+		nice_init_status = -1;
+	}
+	else
+	{
+		nice_init_status = 1;
+	}
+#endif
+}
+
+static void init_nice_log(void)
+{
+	if(nice_init_status == 0)
+		{ return; }
+#ifndef __CYGWIN__
+	if(nice_init_status < 0)
+	{
+		cs_log("WARNING: Failed to set nice level to %d (errno=%d %s)", cfg.nice, nice_init_err, strerror(nice_init_err));
+	}
+	else
+	{
+		cs_log("Set nice level to %d", cfg.nice);
+	}
+#else
+	if(nice_init_status < 0)
+	{
+		cs_log("WARNING: Failed to set process priority class for nice=%d (error=%lu)", cfg.nice, nice_init_err);
+	}
+	else
+	{
+		cs_log("Set process priority class for nice=%d", cfg.nice);
+	}
+#endif
 }
 
 /* Checks if the date of the system is correct and waits if necessary. */
@@ -1505,7 +1579,7 @@ static void restart_daemon(void)
 		set_signal_handler(SIGHUP , 0, fwd_sig);
 		set_signal_handler(SIGUSR1, 0, fwd_sig);
 		set_signal_handler(SIGUSR2, 0, fwd_sig);
-		set_signal_handler(SIGALRM , 0, fwd_sig);
+		set_signal_handler(SIGALRM , 0, SIG_IGN);
 		set_signal_handler(SIGWINCH, 1, SIG_IGN);
 		set_signal_handler(SIGPIPE , 0, SIG_IGN);
 		set_signal_handler(OSCAM_SIGNAL_WAKEUP, 0, SIG_IGN);
@@ -1812,6 +1886,8 @@ int32_t main(int32_t argc, char *argv[])
 
 	parse_cmdline_params(argc, argv);
 
+	init_signal_pre();
+
 	if(bg && do_daemon(1, 0))
 	{
 		printf("Error starting in background (errno=%d: %s)", errno, strerror(errno));
@@ -1829,7 +1905,6 @@ int32_t main(int32_t argc, char *argv[])
 	cfg.max_pending = max_pending;
 
 	if(cs_confdir[cs_strlen(cs_confdir) - 1] != '/') { cs_strncat(cs_confdir, "/", sizeof(cs_confdir)); }
-	init_signal_pre(); // because log could cause SIGPIPE errors, init a signal handler first
 	init_first_client();
 	cs_lock_create(__func__, &system_lock, "system_lock", 5000);
 	cs_lock_create(__func__, &config_lock, "config_lock", 10000);
@@ -1842,11 +1917,13 @@ int32_t main(int32_t argc, char *argv[])
 	init_cache();
 	cacheex_init_hitcache();
 	init_config();
+	init_nice();
 #ifdef CS_CACHEEX_AIO
 	init_cw_cache();
 	init_ecm_cache();
 #endif
 	cs_init_log();
+	init_nice_log();
 	init_machine_info();
 	init_check();
 	if(!oscam_pidfile && cfg.pidfile)
@@ -1941,6 +2018,7 @@ int32_t main(int32_t argc, char *argv[])
 	led_status_starting();
 
 	ac_init();
+	as_init();
 
 	gbox_send_init_hello();
 

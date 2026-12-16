@@ -4,7 +4,9 @@
 
 #include "cscrypt/md5.h"
 #include "module-anticasc.h"
+#include "module-antishare.h"
 #include "module-cccam.h"
+#include "module-gbox.h"
 #include "module-webif.h"
 #include "oscam-array.h"
 #include "oscam-conf-chk.h"
@@ -497,6 +499,11 @@ int32_t cs_auth_client(struct s_client *client, struct s_auth *account, const ch
 					client->c35_sleepsend = account->c35_sleepsend;
 					caidtab_clone(&account->ctab, &client->ctab);
 
+					if(!as_client_login(client))
+					{
+						rc = 1; /* Anti-Share IP owner lock rejected this different source IP. */
+						break;
+					}
 					if(account->uniq)
 					{
 						cs_fake_client(client, account->usr, account->uniq, client->ip);
@@ -594,9 +601,6 @@ void kill_all_clients(void)
 				cs_log("killing client %s", cl->account->usr);
 			}
 			kill_thread(cl);
-#ifdef CS_CACHEEX_AIO
-			ll_destroy_data(&cl->ll_cacheex_stats);
-#endif
 		}
 	}
 	NULLFREE(processUsername);
@@ -751,6 +755,13 @@ void client_check_status(struct s_client *cl)
 				break;
 			}
 
+			// Bootstrap retries must work before an incoming GBox client exists.
+			if(gbox_reader_hello_pending(cl))
+			{
+				add_job(cl, ACTION_READER_GBOX_HELLO, NULL, 0);
+				break;
+			}
+
 			// execute reader do idle on proxy reader after a certain time (rdr->tcp_ito = inactivitytimeout)
 			// disconnect when no keepalive available
 			if((rdr->tcp_ito && is_cascading_reader(rdr)) || (rdr->typ == R_CCCAM) || (rdr->typ == R_CAMD35) || (rdr->typ == R_CS378X) || (rdr->typ == R_SCAM) || (rdr->tcp_ito != 0 && rdr->typ == R_RADEGAST))
@@ -895,6 +906,9 @@ void free_client(struct s_client *cl)
 	}
 
 	ll_destroy_data(&cl->cascadeusers);
+#ifdef CS_CACHEEX
+	ll_destroy_data(&cl->ll_cacheex_stats);
+#endif
 
 	ftab_clear(&cl->ftab);
 	ftab_clear(&cl->fchid);

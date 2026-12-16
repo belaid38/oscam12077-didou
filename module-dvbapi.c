@@ -5314,13 +5314,19 @@ int32_t dvbapi_net_init_listenfd(void)
 	setsockopt(listenfd, SOL_SOCKET, SO_REUSEADDR, (void *)&opt, sizeof(opt));
 	set_so_reuseport(listenfd);
 
-	if(bind(listenfd, (struct sockaddr *)&servaddr, sizeof(servaddr)) < 0)
+	if(bind_with_wait(listenfd, (struct sockaddr *)&servaddr, sizeof(servaddr), "dvbapi") < 0)
 	{
+		int saved_errno = errno;
+		close(listenfd);
+		errno = saved_errno;
 		return 0;
 	}
 
 	if(listen(listenfd, 5) < 0)
 	{
+		int saved_errno = errno;
+		close(listenfd);
+		errno = saved_errno;
 		return 0;
 	}
 	return listenfd;
@@ -6727,7 +6733,8 @@ static void *dvbapi_main_local(void *cli)
 
 		if(listenfd < 1)
 		{
-			cs_log("ERROR: Could not init socket: (errno=%d: %s)", errno, strerror(errno));
+			if(!exit_oscam)
+				{ cs_log("ERROR: Could not init socket: (errno=%d: %s)", errno, strerror(errno)); }
 			free(mbuf);
 			return NULL;
 		}

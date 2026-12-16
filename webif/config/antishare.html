@@ -1,0 +1,37 @@
+		<input name="part" type="hidden" value="antishare">
+		<input name="as_enabled" type="hidden" value="0">
+		<TABLE CLASS="config">
+			<TR><TH COLSPAN="2">Anti-Share</TH></TR>
+##AS_WARN##
+			<TR><TD><A TITLE="Master switch for the concurrent-SID check and the IP lock.">Enabled</A></TD><TD><input name="as_enabled" type="checkbox" value="1" ##AS_ENABLED_CHK##><label></label></TD></TR>
+			<TR><TD><A TITLE="Ban = block the user for the ban time. Log only = just write to the log, nobody is blocked (good for testing).">Action</A></TD><TD><select name="as_penalty"><option value="ban" ##AS_PEN_BAN##>Ban</option><option value="log" ##AS_PEN_LOG##>Log only</option></select></TD></TR>
+			<TR><TD><A TITLE="Distinct services one account may watch at the same time. 1 blocks multi-channel use.">Max SIDs</A></TD><TD><input name="as_maxstreams" class="short" type="number" min="1" max="32" step="1" value="##AS_MAXSTREAMS##"></TD></TR>
+			<TR><TD><A TITLE="Fixed ban duration after a confirmed violation.">Ban time</A></TD><TD><input name="as_bantime" class="short" type="number" min="1" max="100000" step="1" value="##AS_BANTIME##"> min</TD></TR>
+			<TR><TD><A TITLE="While a connection from one IP is in use, other IPs of the same user are refused for this long. An idle or closed connection does not block a new IP.">IP lock</A></TD><TD><input name="as_iplock" class="short" type="number" min="1" max="1440" step="1" value="##AS_IPLOCK##"> min</TD></TR>
+		</TABLE>
+
+		<TABLE CLASS="config" style="margin-top:12px">
+			<TR><TH><A TITLE="Listed users are never banned for extra SIDs. IP lock still applies. Wildcards * and ? are allowed.">Exempt Users</A></TH></TR>
+			<TR><TD style="padding:0"><TABLE class="status" style="width:100%" ID="as_users">
+##AS_EXEDIT##
+			</TABLE></TD></TR>
+			<TR><TD><input type="button" value="Add user" onclick="asAdd()"></TD></TR>
+		</TABLE>
+		<script type="text/javascript">
+			function asAdd() {
+				var t = document.getElementById('as_users'), r = t.insertRow(-1), c = r.insertCell(0), d = r.insertCell(1);
+				c.innerHTML = '<input name="xn" maxlength="63" value="" placeholder="username">';
+				d.style.width = '1%';
+				d.innerHTML = '<input type="button" value="Remove" onclick="asDel(this)">';
+				c.firstChild.focus();
+			}
+			function asDel(b) { var r = b.parentNode.parentNode; r.parentNode.removeChild(r); }
+		</script>
+
+		<TABLE CLASS="config" style="margin-top:12px">
+			<TR><TH COLSPAN="2">Live Status</TH></TR>
+			<TR><TD COLSPAN="2" style="padding:0"><TABLE class="status" style="width:100%">
+				<TR><TH>User</TH><TH TITLE="Distinct services active right now">SIDs</TH><TH>State</TH></TR>
+##AS_ACCTROWS##
+			</TABLE></TD></TR>
+		</TABLE>

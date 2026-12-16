@@ -2,7 +2,7 @@ SHELL = /bin/sh
 
 .SUFFIXES:
 .SUFFIXES: .o .c
-.PHONY: all tests help README.build README.config simple default debug config menuconfig allyesconfig allnoconfig defconfig clean distclean submodules
+.PHONY: all tests run-tests help README.build README.config simple default debug config menuconfig allyesconfig allnoconfig defconfig clean distclean submodules
 
 VER        := $(shell ./config.sh --oscam-version)
 GIT_SHA    := $(shell ./config.sh --oscam-commit)
@@ -365,6 +365,8 @@ SRC-$(CONFIG_CARDREADER_INTERNAL_AMSMC) += csctapi/ifd_amsmc.c
 SRC-$(CONFIG_LIB_MINILZO) += minilzo/minilzo.c
 
 SRC-$(CONFIG_CS_ANTICASC) += module-anticasc.c
+SRC-$(CONFIG_CS_ANTICASC) += module-antishare.c
+SRC-$(CONFIG_CS_ANTICASC) += oscam-antishare-core.c
 SRC-$(CONFIG_CS_CACHEEX) += module-cacheex.c
 SRC-$(CONFIG_MODULE_CAMD33) += module-camd33.c
 SRC-$(CONFIG_CS_CACHEEX) += module-camd35-cacheex.c
@@ -437,6 +439,14 @@ SRC-$(CONFIG_WEBIF) += module-sched.c
 SRC-$(CONFIG_WEBIF) += module-sched-http.c
 SRC-$(CONFIG_WEBIF) += webif/pages.c
 SRC-$(CONFIG_WEBIF_WIKI) += webif/pages_wiki.c
+
+# Older libc versions provide clock_gettime in librt (also needed without WebIF).
+CLOCK_TEST = printf '%s\n' \
+	'int main(void) { struct timespec ts; return clock_gettime(CLOCK_MONOTONIC, &ts); }' | \
+	$(CC) $(CFLAGS) -D_GNU_SOURCE -include time.h -x c -o /dev/null -
+CLOCK_LIB := $(shell $(CLOCK_TEST) >/dev/null 2>&1 || \
+	{ $(CLOCK_TEST) -lrt >/dev/null 2>&1 && echo -lrt; })
+override LIBS += $(CLOCK_LIB)
 SRC-$(CONFIG_WITH_CARDREADER) += reader-common.c
 SRC-$(CONFIG_READER_BULCRYPT) += reader-bulcrypt.c
 SRC-$(CONFIG_READER_CONAX) += reader-conax.c
@@ -576,7 +586,10 @@ $(OBJDIR)/%.o: %.c Makefile
 -include $(subst .o,.d,$(OBJ))
 
 tests:
-	@-$(MAKE) --no-print-directory BUILD_TESTS=1 BUILD_DIR=$(TESTS_BUILD_DIR) OSCAM_BIN=$(TESTS_BIN)
+	@$(MAKE) --no-print-directory BUILD_TESTS=1 BUILD_DIR=$(TESTS_BUILD_DIR) OSCAM_BIN=$(TESTS_BIN)
+
+run-tests: tests
+	./$(TESTS_BIN)
 
 config:
 	$(SHELL) ./config.sh --gui

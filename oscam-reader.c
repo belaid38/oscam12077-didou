@@ -794,15 +794,23 @@ void clear_block_delay(struct s_reader *rdr)
 
 void block_connect(struct s_reader *rdr)
 {
-	if(!rdr->tcp_block_delay)
+	int32_t max_delay = rdr->tcp_reconnect_delay;
+	if(max_delay < 100)
+		{ max_delay = 100; }
+
+	if(rdr->tcp_block_delay <= 0)
 		{ rdr->tcp_block_delay = 100; } // starting blocking time, 100ms
+
+	if(rdr->tcp_block_delay > max_delay)
+		{ rdr->tcp_block_delay = max_delay; }
 
 	cs_ftime(&rdr->tcp_block_connect_till);
 	add_ms_to_timeb(&rdr->tcp_block_connect_till, rdr->tcp_block_delay);
-	rdr->tcp_block_delay *= 4; // increment timeouts
 
-	if(rdr->tcp_block_delay >= rdr->tcp_reconnect_delay)
-		{ rdr->tcp_block_delay = rdr->tcp_reconnect_delay; }
+	if(rdr->tcp_block_delay > max_delay / 4)
+		{ rdr->tcp_block_delay = max_delay; }
+	else
+		{ rdr->tcp_block_delay *= 4; } // increment timeouts
 
 	rdr_log_dbg(rdr, D_TRACE, "tcp connect blocking delay set to %d", rdr->tcp_block_delay);
 }
@@ -822,16 +830,25 @@ int32_t is_connect_blocked(struct s_reader *rdr)
 
 int32_t network_tcp_connection_open(struct s_reader *rdr)
 {
-	if(!rdr) { return -1; }
+	if(!rdr || !rdr->client) { return -1; }
 	struct s_client *client = rdr->client;
 	struct SOCKADDR loc_sa;
+
+	// If no address is currently resolved, honor backoff before retrying DNS.
+	if(!IP_ISSET(client->ip) && is_connect_blocked(rdr))
+	{
+		return -1;
+	}
 
 	memset((char *)&client->udp_sa, 0, sizeof(client->udp_sa));
 
 	IN_ADDR_T last_ip;
 	IP_ASSIGN(last_ip, client->ip);
 	if(!hostResolve(rdr))
-		{ return -1; }
+	{
+		block_connect(rdr);
+		return -1;
+	}
 
 	if(!IP_EQUAL(last_ip, client->ip)) // clean blocking delay on ip change:
 		{ clear_block_delay(rdr); }
@@ -885,6 +902,7 @@ int32_t network_tcp_connection_open(struct s_reader *rdr)
 	if(setsockopt(client->udp_fd, SOL_SOCKET, SO_REUSEADDR, (void *)&flag, sizeof(flag)) < 0)
 	{
 		rdr_log(rdr, "setsockopt failed (errno=%d: %s)", errno, strerror(errno));
+		close(client->udp_fd);
 		client->udp_fd = 0;
 		block_connect(rdr);
 		return -1;
@@ -1038,6 +1056,11 @@ void network_tcp_connection_close(struct s_reader *reader, char *reason)
 	// so we need to reset them aswell
 	if(reader->typ == R_NEWCAMD)
 		{ cl->ncd_msgid = 0; }
+#ifdef CS_CACHEEX_AIO
+#if defined(MODULE_CAMD35) || defined(MODULE_CAMD35_TCP)
+	cl->c35_extmode = 0;
+#endif
+#endif
 }
 
 int32_t casc_process_ecm(struct s_reader *reader, ECM_REQUEST *er)
@@ -1089,6 +1112,9 @@ int32_t casc_process_ecm(struct s_reader *reader, ECM_REQUEST *er)
 	cl->ecmtask[n].matching_rdr = NULL; // This avoids double free of matching_rdr!
 #ifdef CS_CACHEEX
 	cl->ecmtask[n].csp_lastnodes = NULL; // This avoids double free of csp_lastnodes!
+#endif
+#ifdef CS_CACHEEX_AIO
+	cl->ecmtask[n].localgenerated = 0;
 #endif
 	cl->ecmtask[n].parent = er;
 
@@ -1174,6 +1200,10 @@ void reader_get_ecm(struct s_reader *reader, ECM_REQUEST *er)
 			cs_readlock(__func__, &ea->ecmanswer_lock);
 			if(ea->rc < E_99)
 			{
+#ifdef CS_CACHEEX_AIO
+				if(ea->rc == E_FOUND && ea->localgenerated)
+					{ er->localgenerated = 1; }
+#endif
 				cs_readunlock(__func__, &ea->ecmanswer_lock);
 				cs_log_dbg(D_LB, "{client %s, caid %04X, prid %06X, srvid %04X} [reader_get_ecm] ecm already sent to reader %s (%s)", (check_client(er->client) ? er->client->account->usr : "-"), er->caid, er->prid, er->srvid, reader ? reader->label : "-", ea->rc==E_FOUND?"OK":"NOK");
 
@@ -1538,9 +1568,6 @@ void kill_all_readers(void)
 			{ continue; }
 		rdr_log(rdr, "Killing reader");
 		kill_thread(cl);
-#ifdef CS_CACHEEX_AIO
-			ll_destroy_data(&cl->ll_cacheex_stats);
-#endif
 	}
 	first_active_reader = NULL;
 }
